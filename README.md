@@ -5,19 +5,48 @@ https://ui.adsabs.harvard.edu/abs/2018MNRAS.475.2768H/abstract). Code
 used to generate the plots from the paper is provided and can be used
 for some additional examples.
 
-## Setup instructions
+## Installation
 
-The code relies on a synchrotron library, pysynch. Clone pysynch from
-https://github.com/mhardcastle/pysynch.git
-and do `python setup.py install`.
+The analytic models require Python 3, NumPy, SciPy, Matplotlib, Astropy and pysynch, which uses the GNU Scientific Library (GSL). The code is packaged for installation with uv.
 
-The current pysynch is Python 3 only, so the model code is dependent
-on Python 3 as well. Python 2 releases of both codes are available but
-not maintained.
+## Prerequisites
 
-Once pysynch is installed the `analytic` code can be used simply by
-making sure that the user's `PYTHONPATH` points to this directory. It
-does not have its own installation script at the moment.
+Install GSL and a C compiler before installing the Python dependencies.
+
+    Linux (Debian/Ubuntu): sudo apt install libgsl-dev build-essential
+
+    macOS (Homebrew): brew install gsl
+
+## Install with uv
+
+Clone the repository and install the dependencies:
+
+```
+git clone https://github.com/mhardcastle/analytic.git
+cd analytic
+uv sync
+```
+
+To run Python within the environment:
+
+```
+uv run python
+```
+
+or alternatively
+
+```
+source .venv/bin/activate
+```
+and work in the venv.
+
+## Development
+
+To install the development dependencies, including pytest and Ruff:
+
+```
+uv sync --group dev
+```
 
 ## Basic use
 
@@ -100,7 +129,7 @@ new_env = Evolve_RG.load('output.pickle')
 ## Tests
 
 The code in `test/test_plots.py` tests most of the key routines. It
-takes a few minutes to run.
+takes a few minutes to run. There are no unit tests (yet).
 
 ## Paper
 
