@@ -1,0 +1,31 @@
+
+[project]
+name = "analytic"
+version = "0.1.0"
+description = "Analytic models for radio galaxy evolution"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "astropy",
+    "synchrotron @ git+https://github.com/mhardcastle/pysynch.git",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = [
+    "solver",
+    "synch_constants",
+    "longair_a",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
