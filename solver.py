@@ -2,6 +2,8 @@ import pickle
 
 import numpy as np
 import synch
+from dpmhalo import ModelMFlexGNFW, modelparams, myutils
+from dpmhalo.myutils import lM500c_to_lM200c
 from scipy.integrate import odeint, quad
 
 from longair_a import a as longair_a
@@ -62,6 +64,9 @@ def loss_findcorrection(
     do_adiabatic=False,
     tstop=None,
 ):
+
+    if do_adiabatic and volumes is None:
+        raise RuntimeError("volumes must be set for adiabatic corrections")
 
     bsm = bm**2.0
     endtime = time[now]
@@ -274,6 +279,8 @@ class Evolve_RG:
     load              -- load a previously saved state (unbound method)
     """
 
+    # Pressure, density and temperature profiles
+
     def _px(self, x):
         return (
             self.P0
@@ -343,7 +350,7 @@ class Evolve_RG:
         return max(n, self.nfloor)
 
     def _kt_mixture(self, r):
-        # Martijn proposes
+        # Mixture model proposed by Martijn Oei
         # T(r) = (ρ_group(r) * T_group + ρ_void * T_void) / (ρ_group(r) + ρ_void)
         nr = self._upp(r) / self.kt_inner
         return (nr * self.kt_inner + self.nfloor * self.kt_outer) / (
@@ -367,6 +374,28 @@ class Evolve_RG:
 
     def _pbetam(self, r):
         return self.p0 * self._betam(r)
+
+    def _pdpm(self, r):
+        x = r / self.r200
+        x = max(x, self.cutoff)
+        return (
+            boltzmann
+            * 1e6
+            * self.ModelMFlexGNFWParams.calcP(x, self.m200, self.z)
+        )
+
+    def _ndpm(self, r):
+        x = r / self.r200
+        x = max(x, self.cutoff)
+        return 1e6 * self.ModelMFlexGNFWParams.calcne(x, self.m200, self.z)
+
+    def _kt_profile(self, r):
+        return self.pr(r) / self.nr(r)
+
+    def _cs_profile(self, r):
+        return np.sqrt(self.Gamma_s * self._kt_profile(r) / m0)
+
+    # Integrals
 
     def _inner_int(self, r, z, R, Rp):
         return 2.0 * np.pi * r * self.nr(np.sqrt(z**2.0 + r**2.0))
@@ -882,7 +911,7 @@ class Evolve_RG:
         """
 
         try:
-            self.loss
+            _ = self.loss
         except AttributeError:
             print("Warning: finds_loss not previously run, running it now")
             self.finds_loss()
@@ -891,7 +920,7 @@ class Evolve_RG:
             z = self.z
         else:
             self.z = z
-            print("findcorrection over-riding previously set z to %f" % z)
+            print(f"findcorrection over-riding previously set z to {z:f}")
 
         # adapted from agecorrection.py code
         if timerange is None:
@@ -903,7 +932,7 @@ class Evolve_RG:
 
         bcmb = findbcmb(z)
         if self.verbose:
-            print("CMB energy density in B-field terms is %g T" % bcmb)
+            print(f"CMB energy density in B-field terms is {bcmb:g} T")
 
         corrs = np.ones_like(self.tv) * np.nan
         if self.verbose:
@@ -940,7 +969,7 @@ class Evolve_RG:
         """
 
         try:
-            self.synch
+            _ = self.synch
         except AttributeError:
             print("Warning: findsynch not previously run, running it now")
             self.findsynch(nu=freqs[0])
@@ -949,7 +978,7 @@ class Evolve_RG:
             z = self.z
         else:
             self.z = z
-            print("findcorrection over-riding previously set z to %f" % z)
+            print(f"findcorrection over-riding previously set z to {z:f}")
 
         # adapted from agecorrection.py code
         if timerange is None:
@@ -962,7 +991,7 @@ class Evolve_RG:
 
         bcmb = findbcmb(z)
         if self.verbose:
-            print("CMB energy density in B-field terms is %g T" % bcmb)
+            print(f"CMB energy density in B-field terms is {bcmb:g} T")
 
         corrs = np.ones((len(self.tv), len(freqs))) * np.nan
         if self.verbose:
@@ -1018,7 +1047,7 @@ class Evolve_RG:
             z = self.z
         else:
             self.z = z
-            print("ic_findcorrection over-riding previously set z to %f" % z)
+            print(f"ic_findcorrection over-riding previously set z to {z:f}")
         if timerange is None:
             timerange = range(len(self.tv))
         synch.setspectrum(self.gmin, self.gmax, self.q)
@@ -1028,7 +1057,7 @@ class Evolve_RG:
         self.ic_freqs = freqs
         bcmb = findbcmb(z)
         if self.verbose:
-            print("CMB energy density in B-field terms is %g T" % bcmb)
+            print(f"CMB energy density in B-field terms is {bcmb:g} T")
 
         corrs = np.ones((len(self.tv), len(freqs))) * np.nan
         if self.verbose:
@@ -1068,6 +1097,10 @@ class Evolve_RG:
         elif self.env_type == "universal_floor":
             self.pr = self._upp_floor
             self.nr = self._nupp_floor
+        elif self.env_type == "DPMhalo":
+            self.pr = self._pdpm
+            self.nr = self._ndpm
+
         else:
             raise RuntimeError("env_type specified is not recognised")
         try:
@@ -1091,14 +1124,21 @@ class Evolve_RG:
             self.cs = self._cs_mixture
             self.pr = self._upp_mixture
             self.nr = self._nupp_mixture
+        elif self.temp_type == "profile":
+            self.kt = self._kt_profile
+            self.cs = self._cs_profile
         else:
             raise RuntimeError("temp_type specified is not recognised")
 
     def __init__(self, env_type, temp_type="isothermal", **kwargs):
         """
         Keyword arguments:
-        env_type     -- What type of environment is required. Currently either 'beta', 'universal' or 'universal_floor' is allowed.
-        temp_type    -- The type of temperature profile. Currently 'isothermal' or 'two_temperature' are allowed, and for backward compatibility the code defaults to the former.
+        env_type     -- What type of environment is required. Currently 'beta', 'universal',
+                        'universal_floor' or 'DPMhalo' are allowed.
+        temp_type    -- The type of temperature profile. Currently 'isothermal',
+                        'two_temperature', 'mixture' or 'profile' are allowed, and for
+                        backward compatibility the code defaults to the former.
+
         The following keywords have sensible defaults (see the paper):
         xi           -- The fraction of energy left in the lobes
         zeta         -- Ratio between field and electron energy density
@@ -1113,6 +1153,7 @@ class Evolve_RG:
         q            -- Injection energy index
         z            -- Source redshift
         verbose      -- Be verbose. Set True to print diagnostics
+
         Depending on the choice of environment you will need additional keywords.
         For a beta model:
         kT           -- Boltzmann's constant x temperature (J)
@@ -1123,7 +1164,11 @@ class Evolve_RG:
         M500         -- The mass of the environment (solar masses)
         For a universal model with density floor:
         floor        -- minimum number density (particles/m^3)
-
+        For a DPMhalo model:
+        M500         -- The mass of the environment (solar masses)
+        z            -- The redshift (must be set)
+        cutoff       -- The central cutoff for the environment in units of R200 -- density
+                        and pressure profiles will be flat within this radius.
         """
         keywords = (
             ("xi", "Energy fraction in lobes", 0.5),
@@ -1177,7 +1222,7 @@ class Evolve_RG:
                     self.kt_const = kwargs["kT"] * 1e3 * eV
                 else:
                     self.kt_const = 5.0 * (self.m500 / mass0) ** (1.0 / 1.71)
-                    if "verbose" in kwargs and kwargs["verbose"]:
+                    if kwargs.get("verbose", False):
                         print("Temperature is", self.kt_const, "keV")
                     self.kt_const *= 1e3 * eV
             elif temp_type == "two_temperature" or temp_type == "mixture":
@@ -1206,12 +1251,96 @@ class Evolve_RG:
                 self.nfloor = kwargs["floor"]
                 if "additive_floor" in kwargs:
                     self.additive_floor = kwargs["additive_floor"]
-                    if "verbose" in kwargs and kwargs["verbose"]:
+                    if kwargs.get("verbose", False):
                         print(
                             "Setting additive floor to", self.additive_floor
                         )
             else:
                 self.additive_floor = False
+        elif "DPMhalo" in env_type:
+            self.m500 = kwargs["M500"]
+            self.m200 = 10 ** lM500c_to_lM200c(np.log10(self.m500))
+            self.model = kwargs["model"]
+            self.z = kwargs["z"]
+            self.cutoff = kwargs.get("cutoff", 0.01)
+            (
+                Pnorm12,
+                alphatrP12,
+                alphahiP12,
+                alphaloP12,
+                c500P,
+                alphatrPMvar,
+                alphahiPMvar,
+                alphaloPMvar,
+                betaP,
+                gammaP,
+                nenorm12,
+                alphatrne12,
+                alphahine12,
+                alphalone12,
+                c500ne,
+                alphatrneMvar,
+                alphahineMvar,
+                alphaloneMvar,
+                betane,
+                gammane,
+                sigmalogne,
+                Znorm12,
+                alphatrZ12,
+                alphahiZ12,
+                alphaloZ12,
+                c500Z,
+                alphatrZMvar,
+                alphahiZMvar,
+                alphaloZMvar,
+                betaZ,
+                gammaZ,
+            ) = modelparams.returnmodelparams(self.model)
+
+            self.ModelMFlexGNFWParams = ModelMFlexGNFW(
+                self.m200,
+                self.z,
+                Pnorm12,
+                alphatrP12,
+                alphahiP12,
+                alphaloP12,
+                c500P,
+                alphatrPMvar,
+                alphahiPMvar,
+                alphaloPMvar,
+                betaP,
+                gammaP,
+                nenorm12,
+                alphatrne12,
+                alphahine12,
+                alphalone12,
+                c500ne,
+                alphatrneMvar,
+                alphahineMvar,
+                alphaloneMvar,
+                betane,
+                gammane,
+                sigmalogne,
+                Znorm12,
+                alphatrZ12,
+                alphahiZ12,
+                alphaloZ12,
+                c500Z,
+                alphatrZMvar,
+                alphahiZMvar,
+                alphaloZMvar,
+                betaZ,
+                gammaZ,
+            )
+
+            self.r200_kpc = myutils.R200c_from_lM200c(
+                np.log10(self.m200), self.z
+            )
+            self.r200 = self.r200_kpc * kpc
+            if temp_type != "profile":
+                raise NotImplementedError(
+                    "Only a temperature profile may be used with DPMhalo"
+                )
 
         self._setfunctions()  # raises exception if env_type is not known.
 
@@ -1221,8 +1350,8 @@ class Evolve_RG:
             except KeyError:
                 value = default
             self.__dict__[k] = value
-            if "verbose" in kwargs and kwargs["verbose"]:
-                print("%s (%s) is" % (k, desc), value)
+            if kwargs.get("verbose", False):
+                print(f"{k} ({desc}) is {value}")
 
         self.prfactor = self.Gamma_j - 1.0
 
