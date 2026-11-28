@@ -7,7 +7,9 @@ for some additional examples.
 
 ## Installation
 
-The analytic models require Python 3, NumPy, SciPy, Matplotlib, Astropy and pysynch, which uses the GNU Scientific Library (GSL). The code is packaged for installation with uv.
+The analytic models require Python 3, NumPy, SciPy, Matplotlib,
+Astropy and pysynch, which uses the GNU Scientific Library (GSL). The
+code is packaged for installation with uv.
 
 ## Prerequisites
 
@@ -47,6 +49,15 @@ To install the development dependencies, including pytest and Ruff:
 ```
 uv sync --group dev
 ```
+
+## DPMhalo dependencies
+
+Because of the dependency on DPMhalo, installation pulls in a number
+of packages that are not (currently) used by analytic. This includes
+trident, which will prompt you to download some data files when you do
+your first run of the analytic code. Please accept the suggested download
+with the default options. In future we may make use of them for calculating
+e.g. bremsstrahlung losses of the simulated source.
 
 ## Basic use
 
