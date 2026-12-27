@@ -1,8 +1,9 @@
 import pickle
+import warnings
 
 import numpy as np
 import synch
-from scipy.integrate import odeint, quad
+from scipy.integrate import ODEintWarning, odeint, quad
 
 from longair_a import a as longair_a
 from synch_constants import *
@@ -514,6 +515,8 @@ class Evolve_RG:
 
         iter = 0
         while iter < iterlimit:
+            if d1 == 0:
+                break
             if np.sign(d1) == np.sign(d0):
                 # new midpoint between 1 and 2
                 v0 = v1
@@ -531,10 +534,9 @@ class Evolve_RG:
             d1_old = d1
             r1 = self.dL_dt_vest(L, t, vcomb(v1, L))
             d1 = vcomb(v1, L) - vcomb(r1, L)
-            if (
-                iter > 10
-                and (np.sum(np.abs(d1_old - d1)) / np.sum(v1)) < 1e-8
-            ):
+            # The speed can be pinned at the sound speed or at c. Two
+            # successive residuals may then be close but far from zero.
+            if iter > 10 and max(abs(d1), abs(d1_old - d1)) < 1e-8 * np.sum(v1):
                 break
 
             iter += 1
@@ -616,7 +618,14 @@ class Evolve_RG:
         if self.verbose:
             print("tstop is", self.tstop)
         self.ndict = {}
-        self.results = odeint(self.iter_dLdt, [c * tv[0], c * tv[0]], tv)
+        # On failure odeint can return a partially filled array. Never
+        # pass its uncomputed tail to the volume and Mach number calculations.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ODEintWarning)
+            try:
+                self.results = odeint(self.iter_dLdt, [c * tv[0], c * tv[0]], tv)
+            except ODEintWarning as exc:
+                raise RuntimeError(f"Failed to integrate source dynamics: {exc}") from exc
         self.R = self.results[:, 0]
         self.Rp = self.results[:, 1]
         # now redo to find speeds etc
