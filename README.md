@@ -96,6 +96,11 @@ arrays matching the time array `tv`:
 * `env.vl` is lobe volume (m^3)
 * `env.vt` is total volume (m^3)
 
+If the integrator fails, `solve` raises `RuntimeError` before using the
+incomplete result. Even when integration succeeds, check the physical
+validity of the solution. For example, steep density profiles can give
+a lobe volume (`env.vl`) larger than the total volume (`env.vt`).
+
 You may want to calculate synchrotron emission:
 
 ```
@@ -129,7 +134,8 @@ new_env = Evolve_RG.load('output.pickle')
 ## Tests
 
 The code in `test/test_plots.py` tests most of the key routines. It
-takes a few minutes to run. There are no unit tests (yet).
+takes a few minutes to run. To run just the solver regression tests, use
+`uv run python -m pytest test/test_solver.py`.
 
 ## Paper
 
